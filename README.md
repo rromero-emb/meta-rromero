@@ -1,5 +1,7 @@
 # meta-rromero
 
+[![ci](https://github.com/rromero-emb/meta-rromero/actions/workflows/ci.yml/badge.svg)](https://github.com/rromero-emb/meta-rromero/actions/workflows/ci.yml)
+
 A Yocto Project layer (scarthgap 5.0 LTS) for a small field device. It provides:
 
 - **its own distro** (`rromero`): systemd, hardening flags, a SPDX SBOM per image, licence manifest, no graphics or
@@ -22,6 +24,57 @@ and tests that run on the booted image instead of on the build host.
 | GRUB/EFI boot image, partition layout, RAUC slot types | [meta-rauc-community/meta-rauc-qemux86](https://github.com/rauc/meta-rauc-community) (MIT), used as a dependency layer; the `.wks` is a copy with bigger root slots |
 | RAUC bundle class, `rauc` recipe | [meta-rauc](https://github.com/rauc/meta-rauc) (MIT) |
 | Distro, image, bundle, `system.conf`, kernel fragment, application recipes, runtime tests, key script, kas files, CI | this layer |
+
+## How it fits together
+
+Build, from the pinned layers to the artefacts:
+
+```mermaid
+flowchart LR
+    subgraph PIN["Layers pinned in kas/"]
+        POKY["poky"]
+        OE["meta-oe"]
+        RAUC["meta-rauc"]
+        QEMU["meta-rauc-qemux86"]
+    end
+    subgraph MINE["meta-rromero"]
+        DISTRO["distro rromero"]
+        APPS["j1939-edge-logger<br/>edge-voice-notes"]
+        CFG["system.conf<br/>can.cfg"]
+        IMG["rromero-image"]
+        BUN["rromero-bundle"]
+    end
+    PIN --> IMG
+    DISTRO --> IMG
+    APPS --> IMG
+    CFG --> IMG
+    IMG --> WIC[".wic disk image"]
+    IMG --> SBOM["SPDX SBOM"]
+    IMG --> BUN
+    KEYS["development keys<br/>(build dir, not in the layer)"] --> BUN
+    BUN --> RAUCB["signed verity .raucb"]
+    WIC --> TEST["testimage in QEMU"]
+    RAUCB --> TEST
+```
+
+Target disk and update path (`rromero-qemux86-64.wks` and `system.conf`):
+
+```mermaid
+flowchart TD
+    RAUCB["signed .raucb"] --> CHK["rauc install<br/>keyring ca.cert.pem, plain format refused"]
+    subgraph DISK["/dev/sda (GPT)"]
+        EFI["sda1: EFI + GRUB"]
+        ENV["sda2: grubenv"]
+        RES["sda3: rescue (read-only)"]
+        A["sda4: rootfs A"]
+        B["sda5: rootfs B"]
+        DATA["sda6: /data"]
+    end
+    CHK -->|"writes the inactive slot"| A
+    CHK -->|"writes the inactive slot"| B
+    CHK -->|"sets the next boot target"| ENV
+    EFI -->|"reads"| ENV
+```
 
 ## Layout
 
